@@ -1,0 +1,8 @@
+{
+  "name": "LINK MY WORLD",
+  "description": "Connect • Discover • Grow — Your global directory platform to share and discover websites, mobile applications, and businesses across 195 countries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

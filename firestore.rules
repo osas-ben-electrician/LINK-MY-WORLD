@@ -1,0 +1,609 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Shared Primitives ─────────────────────────────────────────
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // Strictly enforced authorized platform owner account
+    function isOwnerAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'osasben2266@gmail.com';
+    }
+
+    function isValidImageDataUrl(val, maxLen) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= maxLen
+        && val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidOptionalHttpUrl(val) {
+      return val is string
+        && val.size() <= 500
+        && (val == '' || val.matches('^https?://.+'));
+    }
+
+    function isSubmissionTypeOpen(subType) {
+      let ctrlPath = /databases/$(database)/documents/platform_controls/submissions;
+      return !exists(ctrlPath)
+        || (subType == 'website' && get(ctrlPath).data.websiteOpen == true)
+        || (subType == 'app' && get(ctrlPath).data.appOpen == true)
+        || (subType == 'business' && get(ctrlPath).data.businessOpen == true);
+    }
+
+    function isMemberAllowedToSubmit(uid) {
+      let modPath = /databases/$(database)/documents/member_moderation/$(uid);
+      return !exists(modPath) || get(modPath).data.status == 'active';
+    }
+
+    function isValidReviewStage(stage) {
+      return stage in [
+        'submission_received',
+        'waiting_first_review',
+        'first_review_completed',
+        'waiting_second_review',
+        'second_review_completed',
+        'waiting_final_approval',
+        'approved',
+        'go_live',
+        'changes_requested',
+        'rejected',
+        'blocked',
+        'suspended'
+      ];
+    }
+
+    // ─── Validation Blueprints ─────────────────────────────────────
+    function isValidMemberProfileFields(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.countryCode is string && data.countryCode.size() == 2 && data.countryCode.matches('^[A-Z]{2}$')
+        && data.accountStatus == 'active'
+        && data.hasAvatar is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberProfileCreate(data) {
+      return data.keys().hasAll([
+          'ownerId', 'firstName', 'lastName', 'email', 'countryCode',
+          'accountStatus', 'hasAvatar', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'firstName', 'lastName', 'email', 'countryCode',
+          'accountStatus', 'hasAvatar', 'createdAt', 'updatedAt'
+        ])
+        && isValidMemberProfileFields(data)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMemberAvatarFields(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidImageDataUrl(data.dataUrl, 80000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberAvatarCreate(data) {
+      return data.keys().hasAll(['ownerId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dataUrl', 'updatedAt'])
+        && isValidMemberAvatarFields(data)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSubmissionContentFields(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.type in ['website', 'app', 'business']
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidOptionalHttpUrl(data.url)
+        && isValidOptionalHttpUrl(data.faviconUrl)
+        && data.description is string && data.description.size() >= 15 && data.description.size() <= 1200
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 80 && data.categoryId.matches('^[a-z0-9\\-]+$')
+        && data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 100
+        && data.countryCode is string && data.countryCode.size() == 2 && data.countryCode.matches('^[A-Z]{2}$')
+        && data.location is string && data.location.size() <= 120
+        && data.contactInfo is string && data.contactInfo.size() <= 200
+        && data.platform in ['', 'android', 'ios', 'android-ios', 'web-pwa']
+        && data.hasImage is bool
+        && data.status in ['pending', 'live', 'blocked', 'suspended']
+        && data.adminNote is string && data.adminNote.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmissionCreate(data) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'name', 'url', 'faviconUrl', 'description',
+          'categoryId', 'categoryName', 'countryCode', 'location',
+          'contactInfo', 'platform', 'hasImage', 'status', 'adminNote',
+          'reviewStage', 'stageEnteredAt', 'changesRequestedNote', 'rejectionReason',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'type', 'name', 'url', 'faviconUrl', 'description',
+          'categoryId', 'categoryName', 'countryCode', 'location',
+          'contactInfo', 'platform', 'hasImage', 'status', 'adminNote',
+          'reviewStage', 'stageEnteredAt', 'changesRequestedNote', 'rejectionReason',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidSubmissionContentFields(data)
+        && data.ownerId == request.auth.uid
+        && data.status == 'pending'
+        && data.adminNote == ''
+        && data.reviewStage == 'submission_received'
+        && data.stageEnteredAt == request.time
+        && data.changesRequestedNote == ''
+        && data.rejectionReason == ''
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSubmissionMediaFields(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidImageDataUrl(data.dataUrl, 150000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmissionMediaCreate(data) {
+      return data.keys().hasAll(['ownerId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dataUrl', 'updatedAt'])
+        && isValidSubmissionMediaFields(data)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPlatformControls(data) {
+      return data.keys().hasAll([
+          'websiteOpen', 'websiteReason', 'websiteUpdatedAt', 'websiteUpdatedBy',
+          'appOpen', 'appReason', 'appUpdatedAt', 'appUpdatedBy',
+          'businessOpen', 'businessReason', 'businessUpdatedAt', 'businessUpdatedBy',
+          'reviewTargetText', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'websiteOpen', 'websiteReason', 'websiteUpdatedAt', 'websiteUpdatedBy',
+          'appOpen', 'appReason', 'appUpdatedAt', 'appUpdatedBy',
+          'businessOpen', 'businessReason', 'businessUpdatedAt', 'businessUpdatedBy',
+          'reviewTargetText', 'updatedAt'
+        ])
+        && data.websiteOpen is bool
+        && data.websiteReason is string && data.websiteReason.size() <= 300
+        && data.websiteUpdatedAt is timestamp
+        && data.websiteUpdatedBy is string && data.websiteUpdatedBy.size() <= 200
+        && data.appOpen is bool
+        && data.appReason is string && data.appReason.size() <= 300
+        && data.appUpdatedAt is timestamp
+        && data.appUpdatedBy is string && data.appUpdatedBy.size() <= 200
+        && data.businessOpen is bool
+        && data.businessReason is string && data.businessReason.size() <= 300
+        && data.businessUpdatedAt is timestamp
+        && data.businessUpdatedBy is string && data.businessUpdatedBy.size() <= 200
+        && data.reviewTargetText is string && data.reviewTargetText.size() <= 240
+        && data.updatedAt == request.time;
+    }
+
+    // ─── /members/{memberId} — Private Member PII ──────────────────
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (isOwner(memberId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+      allow create: if isValidId(memberId)
+        && isVerifiedOwner(memberId)
+        && isValidMemberProfileCreate(incoming());
+      allow update: if isValidId(memberId)
+        && isVerifiedOwner(memberId)
+        && isValidMemberProfileFields(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().accountStatus == existing().accountStatus
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'firstName', 'lastName', 'countryCode', 'hasAvatar', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ─── /member_avatars/{memberId} — Private Member Avatar ────────
+    match /member_avatars/{memberId} {
+      allow get: if isValidId(memberId) && (isOwner(memberId) || isOwnerAdmin());
+      allow list: if false;
+      allow create: if isValidId(memberId)
+        && isVerifiedOwner(memberId)
+        && isValidMemberAvatarCreate(incoming());
+      allow update: if isValidId(memberId)
+        && isVerifiedOwner(memberId)
+        && isValidMemberAvatarFields(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
+      allow delete: if isValidId(memberId) && isVerifiedOwner(memberId);
+    }
+
+    // ─── /submissions/{submissionId} — Listings & 8-Stage Review ───
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId)
+        && (existing().status == 'live' || isOwner(existing().ownerId) || isOwnerAdmin());
+      allow list: if existing().status == 'live' || isOwner(existing().ownerId) || isOwnerAdmin();
+      allow create: if isValidId(submissionId)
+        && isVerifiedUser()
+        && isValidSubmissionCreate(incoming())
+        && isSubmissionTypeOpen(incoming().type)
+        && isMemberAllowedToSubmit(request.auth.uid);
+      allow update: if isValidId(submissionId) && (
+        (
+          isOwnerAdmin()
+          && isValidSubmissionContentFields(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().type == existing().type
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isValidReviewStage(incoming().get('reviewStage', 'waiting_first_review'))
+          && incoming().get('changesRequestedNote', '') is string
+          && incoming().get('changesRequestedNote', '').size() <= 500
+          && incoming().get('rejectionReason', '') is string
+          && incoming().get('rejectionReason', '').size() <= 500
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reviewStage', 'stageEnteredAt', 'adminNote',
+            'changesRequestedNote', 'rejectionReason', 'updatedAt',
+            'name', 'url', 'faviconUrl', 'description', 'categoryId',
+            'categoryName', 'countryCode', 'location', 'contactInfo', 'platform'
+          ])
+        )
+        || (
+          isVerifiedOwner(existing().ownerId)
+          && isValidSubmissionContentFields(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().type == existing().type
+          && incoming().createdAt == existing().createdAt
+          && incoming().status == existing().status
+          && incoming().adminNote == existing().adminNote
+          && incoming().updatedAt == request.time
+          && existing().status in ['pending', 'live']
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'url', 'faviconUrl', 'description', 'categoryId',
+            'categoryName', 'countryCode', 'location', 'contactInfo',
+            'platform', 'hasImage', 'updatedAt', 'reviewStage', 'stageEnteredAt'
+          ])
+          && (
+            !incoming().diff(existing()).affectedKeys().hasAny(['reviewStage', 'stageEnteredAt'])
+            || (
+              existing().get('reviewStage', '') == 'changes_requested'
+              && incoming().reviewStage == 'waiting_first_review'
+              && incoming().stageEnteredAt == request.time
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(submissionId)
+        && (isVerifiedOwner(existing().ownerId) || isOwnerAdmin());
+    }
+
+    // ─── /submission_media/{submissionId} — Optional Listing Image ─
+    match /submission_media/{submissionId} {
+      allow get: if isValidId(submissionId)
+        && (
+          isOwner(existing().ownerId)
+          || isOwnerAdmin()
+          || get(/databases/$(database)/documents/submissions/$(submissionId)).data.status == 'live'
+        );
+      allow list: if false;
+      allow create: if isValidId(submissionId)
+        && isVerifiedUser()
+        && isValidSubmissionMediaCreate(incoming())
+        && exists(/databases/$(database)/documents/submissions/$(submissionId))
+        && get(/databases/$(database)/documents/submissions/$(submissionId)).data.ownerId == request.auth.uid;
+      allow update: if isValidId(submissionId)
+        && isVerifiedOwner(existing().ownerId)
+        && isValidSubmissionMediaFields(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
+      allow delete: if isValidId(submissionId)
+        && (isVerifiedOwner(existing().ownerId) || isOwnerAdmin());
+    }
+
+    // ─── /platform_controls/{docId} — Submission ON/OFF Switches ───
+    match /platform_controls/{docId} {
+      allow get: if docId == 'submissions';
+      allow list: if false;
+      allow create: if docId == 'submissions' && isOwnerAdmin() && isValidPlatformControls(incoming());
+      allow update: if docId == 'submissions' && isOwnerAdmin() && isValidPlatformControls(incoming());
+      allow delete: if false;
+    }
+
+    // ─── /activity_logs/{logId} — Immutable Audit Trail ───────────
+    match /activity_logs/{logId} {
+      allow get, list: if isOwnerAdmin();
+      allow create: if isValidId(logId)
+        && incoming().keys().hasAll(['actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && incoming().keys().hasOnly(['actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && incoming().actorId is string && incoming().actorId.size() <= 128
+        && incoming().actorEmail is string && incoming().actorEmail.size() <= 200
+        && incoming().action is string && incoming().action.size() >= 1 && incoming().action.size() <= 80
+        && incoming().targetType is string && incoming().targetType.size() <= 60
+        && incoming().targetId is string && incoming().targetId.size() <= 128
+        && incoming().details is string && incoming().details.size() <= 500
+        && incoming().createdAt == request.time
+        && (
+          isOwnerAdmin()
+          || (
+            isVerifiedUser()
+            && incoming().actorId == request.auth.uid
+            && incoming().action in [
+              'member_registered', 'submission_created', 'submission_resubmitted',
+              'appeal_submitted', 'ticket_created'
+            ]
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // ─── /member_notifications/{notifId} — Member Alerts ───────────
+    match /member_notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isOwner(existing().ownerId) || isOwnerAdmin());
+      allow list: if isOwner(existing().ownerId) || isOwnerAdmin();
+      allow create: if isValidId(notifId)
+        && incoming().keys().hasAll(['ownerId', 'title', 'message', 'linkSection', 'type', 'read', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'message', 'linkSection', 'type', 'read', 'createdAt'])
+        && isValidId(incoming().ownerId)
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 120
+        && incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 500
+        && incoming().linkSection is string && incoming().linkSection.size() <= 60
+        && incoming().type in ['account', 'submission', 'moderation', 'appeal', 'announcement', 'support']
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (
+          isOwnerAdmin()
+          || (
+            isVerifiedUser()
+            && incoming().ownerId == request.auth.uid
+            && incoming().type in ['account', 'submission', 'appeal']
+          )
+        );
+      allow update: if isValidId(notifId)
+        && isOwner(existing().ownerId)
+        && incoming().read is bool
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && (isOwner(existing().ownerId) || isOwnerAdmin());
+    }
+
+    // ─── /ai_settings/{docId} — Public-Safe AI Config & Knowledge ──
+    match /ai_settings/{docId} {
+      allow get: if docId == 'config';
+      allow list: if false;
+      allow create, update: if docId == 'config'
+        && isOwnerAdmin()
+        && incoming().keys().hasAll(['welcomeMessage', 'knowledgeBase', 'humanSupportOnline', 'updatedAt', 'updatedBy'])
+        && incoming().keys().hasOnly(['welcomeMessage', 'knowledgeBase', 'humanSupportOnline', 'updatedAt', 'updatedBy'])
+        && incoming().welcomeMessage is string && incoming().welcomeMessage.size() >= 5 && incoming().welcomeMessage.size() <= 500
+        && incoming().knowledgeBase is string && incoming().knowledgeBase.size() <= 3000
+        && incoming().humanSupportOnline is bool
+        && incoming().updatedBy is string && incoming().updatedBy.size() <= 200
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ─── /ai_conversations/{convId} — Member AI Chat Records ───────
+    match /ai_conversations/{convId} {
+      allow get, list: if isOwnerAdmin() || (isSignedIn() && existing().memberId == request.auth.uid);
+      allow create: if isValidId(convId)
+        && isSignedIn()
+        && incoming().keys().hasAll(['memberId', 'memberEmail', 'visitorName', 'status', 'lastMessage', 'unresolved', 'escalated', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['memberId', 'memberEmail', 'visitorName', 'status', 'lastMessage', 'unresolved', 'escalated', 'createdAt', 'updatedAt'])
+        && incoming().memberId == request.auth.uid
+        && incoming().memberEmail is string && incoming().memberEmail.size() <= 200
+        && incoming().visitorName is string && incoming().visitorName.size() <= 100
+        && incoming().status in ['open', 'resolved', 'escalated']
+        && incoming().lastMessage is string && incoming().lastMessage.size() <= 400
+        && incoming().unresolved is bool
+        && incoming().escalated is bool
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(convId) && (
+        (
+          isOwnerAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'unresolved', 'escalated', 'updatedAt'])
+          && incoming().status in ['open', 'resolved', 'escalated']
+          && incoming().updatedAt == request.time
+        )
+        || (
+          isSignedIn()
+          && existing().memberId == request.auth.uid
+          && incoming().memberId == existing().memberId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessage', 'unresolved', 'escalated', 'updatedAt'])
+          && incoming().status in ['open', 'escalated']
+          && incoming().lastMessage is string && incoming().lastMessage.size() <= 400
+          && incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isOwnerAdmin();
+
+      match /messages/{msgId} {
+        allow get, list: if isOwnerAdmin()
+          || (isSignedIn() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.memberId == request.auth.uid);
+        allow create: if isValidId(msgId)
+          && incoming().keys().hasAll(['role', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['role', 'text', 'createdAt'])
+          && incoming().role in ['user', 'assistant', 'owner']
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 3000
+          && incoming().createdAt == request.time
+          && (
+            isOwnerAdmin()
+            || (
+              isSignedIn()
+              && incoming().role in ['user', 'assistant']
+              && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.memberId == request.auth.uid
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // ─── /support_tickets/{ticketId} — Support & Escalations ───────
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId)
+        && (isOwnerAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isOwnerAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(ticketId)
+        && isSignedIn()
+        && incoming().keys().hasAll(['ownerId', 'email', 'subject', 'description', 'category', 'status', 'aiSummary', 'ownerReply', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'email', 'subject', 'description', 'category', 'status', 'aiSummary', 'ownerReply', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == request.auth.uid
+        && incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 200
+        && incoming().subject is string && incoming().subject.size() >= 3 && incoming().subject.size() <= 140
+        && incoming().description is string && incoming().description.size() >= 10 && incoming().description.size() <= 2000
+        && incoming().category in ['general', 'account', 'submission', 'technical', 'appeal', 'escalated']
+        && incoming().status in ['open', 'escalated']
+        && incoming().aiSummary is string && incoming().aiSummary.size() <= 600
+        && incoming().ownerReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isOwnerAdmin()
+        && incoming().status in ['open', 'in_progress', 'escalated', 'resolved']
+        && incoming().ownerReply is string && incoming().ownerReply.size() <= 2000
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerReply', 'updatedAt']);
+      allow delete: if isOwnerAdmin();
+    }
+
+    // ─── /member_moderation/{memberId} — Owner Strikes/Suspends/Bans
+    match /member_moderation/{memberId} {
+      allow get: if isValidId(memberId) && (isOwner(memberId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+      allow create, update: if isValidId(memberId)
+        && isOwnerAdmin()
+        && incoming().keys().hasAll(['memberId', 'strikes', 'status', 'reason', 'updatedAt', 'updatedBy'])
+        && incoming().keys().hasOnly(['memberId', 'strikes', 'status', 'reason', 'updatedAt', 'updatedBy'])
+        && incoming().memberId == memberId
+        && incoming().strikes is int && incoming().strikes >= 0 && incoming().strikes <= 20
+        && incoming().status in ['active', 'suspended', 'banned']
+        && incoming().reason is string && incoming().reason.size() <= 500
+        && incoming().updatedBy is string && incoming().updatedBy.size() <= 200
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerAdmin();
+    }
+
+    // ─── /appeals/{appealId} — Member Appeal Requests ──────────────
+    match /appeals/{appealId} {
+      allow get, list: if isOwnerAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(appealId)
+        && isSignedIn()
+        && incoming().keys().hasAll(['ownerId', 'email', 'reason', 'status', 'ownerResponse', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'email', 'reason', 'status', 'ownerResponse', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == request.auth.uid
+        && incoming().email is string && incoming().email.size() <= 200
+        && incoming().reason is string && incoming().reason.size() >= 15 && incoming().reason.size() <= 1500
+        && incoming().status == 'pending'
+        && incoming().ownerResponse == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(appealId)
+        && isOwnerAdmin()
+        && incoming().status in ['pending', 'approved', 'rejected']
+        && incoming().ownerResponse is string && incoming().ownerResponse.size() <= 1000
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerResponse', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ─── /announcements/{annId} — Platform Announcements ───────────
+    match /announcements/{annId} {
+      allow get, list: if existing().active == true || isOwnerAdmin();
+      allow create, update: if isValidId(annId)
+        && isOwnerAdmin()
+        && incoming().keys().hasAll(['title', 'body', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'body', 'active', 'createdAt', 'updatedAt'])
+        && incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120
+        && incoming().body is string && incoming().body.size() >= 5 && incoming().body.size() <= 1000
+        && incoming().active is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerAdmin();
+    }
+
+    // ─── /advertisements/{adId} — Platform Ad Placements ───────────
+    match /advertisements/{adId} {
+      allow get, list: if existing().active == true || isOwnerAdmin();
+      allow create, update: if isValidId(adId)
+        && isOwnerAdmin()
+        && incoming().keys().hasAll(['title', 'description', 'targetUrl', 'placement', 'active', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'description', 'targetUrl', 'placement', 'active', 'createdAt', 'updatedAt'])
+        && incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 100
+        && incoming().description is string && incoming().description.size() <= 300
+        && isValidOptionalHttpUrl(incoming().targetUrl)
+        && incoming().placement in ['home_banner', 'directory_sidebar', 'featured_slot']
+        && incoming().active is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerAdmin();
+    }
+
+    // ─── /contact_messages/{msgId} — Public Contact Us Inbox ───────
+    match /contact_messages/{msgId} {
+      allow get, list, delete: if isOwnerAdmin();
+      allow create: if isValidId(msgId)
+        && incoming().keys().hasAll([
+          'name', 'email', 'topic', 'message', 'status', 'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'name', 'email', 'topic', 'message', 'status', 'ownerNote', 'createdAt', 'updatedAt'
+        ])
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 100
+        && incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 200
+        && incoming().email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && incoming().topic in ['general', 'submission', 'technical', 'privacy', 'partnership', 'other']
+        && incoming().message is string && incoming().message.size() >= 10 && incoming().message.size() <= 2000
+        && incoming().status == 'new'
+        && incoming().ownerNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(msgId)
+        && isOwnerAdmin()
+        && incoming().status in ['new', 'read', 'resolved']
+        && incoming().ownerNote is string && incoming().ownerNote.size() <= 1000
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerNote', 'updatedAt']);
+    }
+  }
+}

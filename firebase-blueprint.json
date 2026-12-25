@@ -1,0 +1,274 @@
+{
+  "entities": {
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "Private member account profile strictly readable by owning member or authorized owner admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "countryCode": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "accountStatus": { "type": "string", "enum": ["active"] },
+        "hasAvatar": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "firstName", "lastName", "email", "countryCode", "accountStatus", "hasAvatar", "createdAt", "updatedAt"]
+    },
+    "MemberAvatar": {
+      "title": "MemberAvatar",
+      "description": "Private resized JPEG profile avatar data URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "dataUrl": { "type": "string", "maxLength": 80000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dataUrl", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Website, mobile application, or business listing with 8-stage owner approval workflow and waiting timer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "type": { "type": "string", "enum": ["website", "app", "business"] },
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "faviconUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "location": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "platform": { "type": "string", "enum": ["", "android", "ios", "android-ios", "web-pwa"] },
+        "hasImage": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "live", "blocked", "suspended"] },
+        "reviewStage": {
+          "type": "string",
+          "enum": [
+            "submission_received", "waiting_first_review", "first_review_completed",
+            "waiting_second_review", "second_review_completed", "waiting_final_approval",
+            "approved", "go_live", "changes_requested", "rejected", "blocked", "suspended"
+          ]
+        },
+        "stageEnteredAt": { "type": "string", "format": "date-time" },
+        "adminNote": { "type": "string" },
+        "changesRequestedNote": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "type", "name", "url", "faviconUrl", "description", "categoryId",
+        "categoryName", "countryCode", "location", "contactInfo", "platform", "hasImage",
+        "status", "reviewStage", "stageEnteredAt", "adminNote", "changesRequestedNote",
+        "rejectionReason", "createdAt", "updatedAt"
+      ]
+    },
+    "SubmissionMedia": {
+      "title": "SubmissionMedia",
+      "description": "Optional resized image uploaded for a submission.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "dataUrl": { "type": "string", "maxLength": 150000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dataUrl", "updatedAt"]
+    },
+    "PlatformControls": {
+      "title": "PlatformControls",
+      "description": "Independent ON/OFF switches for Website, App, and Business submissions plus optional review target text.",
+      "type": "object",
+      "properties": {
+        "websiteOpen": { "type": "boolean" },
+        "websiteReason": { "type": "string" },
+        "websiteUpdatedAt": { "type": "string", "format": "date-time" },
+        "websiteUpdatedBy": { "type": "string" },
+        "appOpen": { "type": "boolean" },
+        "appReason": { "type": "string" },
+        "appUpdatedAt": { "type": "string", "format": "date-time" },
+        "appUpdatedBy": { "type": "string" },
+        "businessOpen": { "type": "boolean" },
+        "businessReason": { "type": "string" },
+        "businessUpdatedAt": { "type": "string", "format": "date-time" },
+        "businessUpdatedBy": { "type": "string" },
+        "reviewTargetText": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["websiteOpen", "appOpen", "businessOpen", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable owner-readable audit trail of platform, moderation, and submission events.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "MemberNotification": {
+      "title": "MemberNotification",
+      "description": "Member-facing notifications triggered by account, submission, approval stage, moderation, appeal, or announcement events.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "linkSection": { "type": "string" },
+        "type": { "type": "string", "enum": ["account", "submission", "moderation", "appeal", "announcement", "support"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "message", "linkSection", "type", "read", "createdAt"]
+    },
+    "AISettings": {
+      "title": "AISettings",
+      "description": "Owner-managed AI Customer Care welcome message, approved knowledge base, and human support availability flag.",
+      "type": "object",
+      "properties": {
+        "welcomeMessage": { "type": "string" },
+        "knowledgeBase": { "type": "string" },
+        "humanSupportOnline": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["welcomeMessage", "knowledgeBase", "humanSupportOnline", "updatedAt", "updatedBy"]
+    },
+    "AIConversation": {
+      "title": "AIConversation",
+      "description": "Signed-in member AI Customer Care conversation metadata with messages subcollection.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "memberEmail": { "type": "string" },
+        "visitorName": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "resolved", "escalated"] },
+        "lastMessage": { "type": "string" },
+        "unresolved": { "type": "boolean" },
+        "escalated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberEmail", "visitorName", "status", "lastMessage", "unresolved", "escalated", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Support requests and AI-escalated tickets reviewed by the platform owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "email": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["general", "account", "submission", "technical", "appeal", "escalated"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "escalated", "resolved"] },
+        "aiSummary": { "type": "string" },
+        "ownerReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "subject", "description", "category", "status", "aiSummary", "ownerReply", "createdAt", "updatedAt"]
+    },
+    "MemberModeration": {
+      "title": "MemberModeration",
+      "description": "Owner-controlled strikes, suspension, and ban status stored separately from member-editable profile.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "strikes": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "status": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "reason": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["memberId", "strikes", "status", "reason", "updatedAt", "updatedBy"]
+    },
+    "AppealRequest": {
+      "title": "AppealRequest",
+      "description": "Member appeals against strikes, suspensions, or bans reviewed by the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "email": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerResponse": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "reason", "status", "ownerResponse", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Owner-published platform announcements.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "active", "createdAt", "updatedAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Owner-managed advertisement placements.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "placement": { "type": "string", "enum": ["home_banner", "directory_sidebar", "featured_slot"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "targetUrl", "placement", "active", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public Contact Us inquiries stored securely for owner review.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "topic": { "type": "string", "enum": ["general", "submission", "technical", "privacy", "partnership", "other"] },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["new", "read", "resolved"] },
+        "ownerNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "topic", "message", "status", "ownerNote", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" } },
+    "/member_avatars/{memberId}": { "schema": { "$ref": "#/entities/MemberAvatar" } },
+    "/submissions/{submissionId}": { "schema": { "$ref": "#/entities/Submission" } },
+    "/submission_media/{submissionId}": { "schema": { "$ref": "#/entities/SubmissionMedia" } },
+    "/platform_controls/submissions": { "schema": { "$ref": "#/entities/PlatformControls" } },
+    "/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" } },
+    "/member_notifications/{notifId}": { "schema": { "$ref": "#/entities/MemberNotification" } },
+    "/ai_settings/config": { "schema": { "$ref": "#/entities/AISettings" } },
+    "/ai_conversations/{convId}": { "schema": { "$ref": "#/entities/AIConversation" } },
+    "/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" } },
+    "/member_moderation/{memberId}": { "schema": { "$ref": "#/entities/MemberModeration" } },
+    "/appeals/{appealId}": { "schema": { "$ref": "#/entities/AppealRequest" } },
+    "/announcements/{annId}": { "schema": { "$ref": "#/entities/Announcement" } },
+    "/advertisements/{adId}": { "schema": { "$ref": "#/entities/Advertisement" } },
+    "/contact_messages/{msgId}": { "schema": { "$ref": "#/entities/ContactMessage" } }
+  }
+}

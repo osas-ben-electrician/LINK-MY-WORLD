@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Barlow', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --color-brand-navy: #042454;
+  --color-brand-royal: #0747a1;
+  --color-brand-blue: #0b5fd6;
+  --color-brand-sky: #e8f2fd;
+  --color-brand-gold: #f8c91c;
+  --color-brand-green: #109446;
+  --color-brand-purple: #5e2b97;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #f4f7fb;
+    color: #0f2544;
+    font-family: var(--font-sans);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :focus-visible {
+    outline: 3px solid #f8c91c;
+    outline-offset: 2px;
+  }
+
+  button,
+  a {
+    cursor: pointer;
+  }
+}
+
+.font-display-brand {
+  font-family: var(--font-display);
+}
+
+/* Seamless blending for the hero left globe & right people+landmarks photos */
+.hero-globe-blend {
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.9) 55%, rgba(0, 0, 0, 0) 98%);
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.9) 55%, rgba(0, 0, 0, 0) 98%);
+}
+
+.hero-people-blend {
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.98) 60%, rgba(0, 0, 0, 0) 92%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.98) 60%, rgba(0, 0, 0, 0) 92%);
+}
+
+/* Clean custom horizontal scrollbar for the category strip */
+.category-strip-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #c2d5ef transparent;
+}
+.category-strip-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+.category-strip-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.category-strip-scroll::-webkit-scrollbar-thumb {
+  background-color: #c2d5ef;
+  border-radius: 9999px;
+}
+
+/* Slanted tab shape matching the Browse Categories header in the reference screenshot */
+.category-tab-ribbon {
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
